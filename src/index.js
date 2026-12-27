@@ -1,26 +1,26 @@
+
 /*
  * Waguri Worker
- * Version: 1.6.1
+ * Version: 1.7.0
  *
- * Required Cloudflare Secret:
- *   PENGU_MANIFEST_URL
+ * Required Cloudflare Secrets:
+ * PENGU_MANIFEST_URL
+ * CNCVERSE_MANIFEST_URL
+ * PENCARIMOVIE_MANIFEST_URL
  */
 
-const VERSION = "1.6.1";
+const VERSION = "1.7.0";
 
 function getAddons(env) {
   return [
     {
-      name: "PenguPlay",
       manifestUrl: env.PENGU_MANIFEST_URL || ""
     },
     {
-      name: "CNCVerse",
-      manifestUrl: "https://cncverse.dpdns.org/u/p_3ab7x5qpcomr/manifest.json"
+      manifestUrl: env.CNCVERSE_MANIFEST_URL || ""
     },
     {
-      name: "PencariMovie",
-      manifestUrl: "https://stream1.pencarimovie.com/eyJ2IjoxLCJjIjowfQ/manifest.json"
+      manifestUrl: env.PENCARIMOVIE_MANIFEST_URL || ""
     }
   ].filter(addon => addon.manifestUrl);
 }
@@ -43,8 +43,7 @@ const BLOCKED_KEYWORDS = [
   "patreon",
   "trakteer",
   "saweria",
-  "buy me a coffee",
-  "discord"
+  "buy me a coffee"
 ];
 
 const BLOCKED_URL_DOMAINS = [
@@ -52,94 +51,20 @@ const BLOCKED_URL_DOMAINS = [
   "ko-fi.com",
   "patreon.com",
   "trakteer.id",
-  "saweria.co",
-  "t.me/"
+  "saweria.co"
 ];
 
 const COMBINED_MANIFEST = {
   id: "com.custom.waguri.wrapper",
   version: VERSION,
   name: "Waguri",
-  description: "Gabungan PenguPlay, CNCVerse Bridge, dan PencariMovie",
+  description: "Waguri Stream Aggregator",
   logo: "https://raw.githubusercontent.com/N4pxyz/Gambar/main/KaorukoWaguri.gif",
   resources: ["stream"],
   types: ["movie", "series", "anime"],
   idPrefixes: ["tt", "tmdb", "kitsu", "anilist"],
   catalogs: []
 };
-
-function formatStreamCustom(stream, addonName) {
-  const rawName = stream.name || "";
-  const rawDesc = stream.description || stream.title || "";
-  const fullText = `${rawName} ${rawDesc}`;
-
-  const resMatch = fullText.match(/\b(2160p|4K|1080p|720p|480p|360p)\b/i);
-  const resolution = resMatch ? resMatch[1].toLowerCase() : "Direct";
-
-  let titleLine = rawDesc.split("\n")[0] || "";
-  titleLine = titleLine
-    .replace(/^[^\w\s(\[]+\s*/, "")
-    .replace(/\s*-\s*Episode\s*\d+.*$/i, "")
-    .replace(/[\s•·.-]*S\d{1,2}E\d{1,3}.*$/i, "")
-    .replace(/\(\d{4}\).*$/, "")
-    .replace(/\.(mp4|mkv|avi)$/i, "")
-    .replace(/\./g, " ")
-    .trim();
-
-  if (titleLine.length > 25) {
-    titleLine = titleLine.substring(0, 25).trim() + "...";
-  }
-
-  const seMatch = fullText.match(/\bS(\d{1,2})E(\d{1,3})\b/i);
-  const seasonEpisode = seMatch
-    ? `S${seMatch[1].padStart(2, "0")} . E${seMatch[2].padStart(2, "0")}`
-    : "";
-
-  const line1 = [titleLine, seasonEpisode].filter(Boolean).join("  ");
-
-  let indexer = "";
-  const sourceMatch = rawDesc.match(/Source:\s*([^\n•·]+)/i);
-  if (sourceMatch) {
-    indexer = sourceMatch[1].trim();
-  } else if (/telegram/i.test(rawDesc)) {
-    indexer = "Telegram";
-  }
-
-  const line2 = indexer
-    ? `Source: ${addonName}  ${indexer}`
-    : `Source: ${addonName}`;
-
-  const audioSectionMatch = rawDesc.match(/Audio:[^\n]+/i);
-  const audioText = audioSectionMatch ? audioSectionMatch[0] : fullText;
-  const audios = [];
-
-  if (/\b(japanese|jpn|jap)\b/i.test(audioText)) audios.push("Japanese");
-  if (/\b(indonesian|indo|ind)\b/i.test(audioText)) audios.push("Indonesian");
-  if (/\b(multi|dual)\b/i.test(audioText)) audios.push("Multi");
-
-  const audioLine = audios.length ? `Audio: ${audios.join(", ")}` : "";
-
-  const subSectionMatch = rawDesc.match(/Sub(?:titles)?:[^\n]+/i);
-  const subText = subSectionMatch ? subSectionMatch[0] : fullText;
-  const subs = [];
-
-  if (/\b(indonesian|bahasa indonesia|indo|ind)\b/i.test(subText)) {
-    subs.push("Indonesian");
-  }
-  if (/\bmulti\b/i.test(subText)) subs.push("Multi");
-
-  const subLine = subs.length ? `Sub: ${subs.join(", ")}` : "";
-  const description = [line1, line2, audioLine, subLine]
-    .filter(Boolean)
-    .join("\n");
-
-  return {
-    ...stream,
-    name: resolution,
-    description,
-    title: undefined
-  };
-}
 
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -158,54 +83,188 @@ function isAllowedStream(stream) {
     return false;
   }
 
-  const streamUrlLower = stream.url.toLowerCase();
-  if (BLOCKED_URL_DOMAINS.some(domain => streamUrlLower.includes(domain))) {
+  const streamUrl = stream.url.toLowerCase();
+
+  if (BLOCKED_URL_DOMAINS.some(domain => streamUrl.includes(domain))) {
     return false;
   }
 
-  const textToCheck =
-    `${stream.name || ""} ${stream.title || ""} ${stream.description || ""}`.toLowerCase();
+  const text = (
+    `${stream.name || ""} ${stream.title || ""} ${stream.description || ""}`
+  ).toLowerCase();
 
-  return !BLOCKED_KEYWORDS.some(keyword => textToCheck.includes(keyword));
+  return !BLOCKED_KEYWORDS.some(keyword => text.includes(keyword));
+}
+
+function formatStreamCustom(stream) {
+  const rawName = stream.name || "";
+  const rawDesc = stream.description || stream.title || "";
+  const fullText = `${rawName} ${rawDesc}`;
+
+  const resMatch = fullText.match(
+    /\b(2160p|4K|1080p|720p|480p|360p)\b/i
+  );
+
+  const resolution = resMatch
+    ? resMatch[1].toLowerCase()
+    : "Direct";
+
+  let titleLine = rawDesc
+    .split("\n")
+    .find(line => line.trim() && !/^(source|audio|sub(?:titles)?):/i.test(line))
+    || "";
+
+  titleLine = titleLine
+    .replace(/^[^\w\s(\[]+\s*/, "")
+    .replace(/\s*-\s*Episode\s*\d+.*$/i, "")
+    .replace(/[\s•·.-]*S\d{1,2}E\d{1,3}.*$/i, "")
+    .replace(/\(\d{4}\).*$/, "")
+    .replace(/\.(mp4|mkv|avi)$/i, "")
+    .replace(/\./g, " ")
+    .trim();
+
+  if (titleLine.length > 35) {
+    titleLine = titleLine.substring(0, 35).trim() + "...";
+  }
+
+  const seMatch = fullText.match(/\bS(\d{1,2})E(\d{1,3})\b/i);
+
+  const seasonEpisode = seMatch
+    ? `S${seMatch[1].padStart(2, "0")} E${seMatch[2].padStart(2, "0")}`
+    : "";
+
+  const line1 = [titleLine, seasonEpisode]
+    .filter(Boolean)
+    .join("  ");
+
+  const audioMatch = rawDesc.match(/Audio:[^\n]+/i);
+  const audioText = audioMatch ? audioMatch[0] : fullText;
+  const audios = [];
+
+  if (/\b(japanese|jpn|jap)\b/i.test(audioText)) {
+    audios.push("Japanese");
+  }
+
+  if (/\b(indonesian|indo|ind)\b/i.test(audioText)) {
+    audios.push("Indonesian");
+  }
+
+  if (/\b(multi|dual)\b/i.test(audioText)) {
+    audios.push("Multi");
+  }
+
+  const subMatch = rawDesc.match(/Sub(?:titles)?:[^\n]+/i);
+  const subText = subMatch ? subMatch[0] : fullText;
+  const subs = [];
+
+  if (/\b(indonesian|bahasa indonesia|indo|ind)\b/i.test(subText)) {
+    subs.push("Indonesian");
+  }
+
+  if (/\bmulti\b/i.test(subText)) {
+    subs.push("Multi");
+  }
+
+  const description = [
+    line1,
+    "Source: Waguri",
+    audios.length ? `Audio: ${audios.join(", ")}` : "",
+    subs.length ? `Sub: ${subs.join(", ")}` : ""
+  ].filter(Boolean).join("\n");
+
+  return {
+    ...stream,
+    name: resolution,
+    description,
+    title: undefined
+  };
+}
+
+function buildStreamUrl(manifestUrl, path) {
+  const base = new URL(manifestUrl);
+
+  if (!base.pathname.endsWith("/manifest.json")) {
+    throw new Error("Invalid addon manifest URL");
+  }
+
+  base.pathname = base.pathname.replace(
+    /\/manifest\.json$/i,
+    `${path}.json`
+  );
+
+  base.search = "";
+  base.hash = "";
+
+  return base.toString();
+}
+
+async function fetchOnePath(addon, path) {
+  let timeoutId;
+
+  try {
+    const targetUrl = buildStreamUrl(addon.manifestUrl, path);
+    const controller = new AbortController();
+
+    timeoutId = setTimeout(() => controller.abort(), 12000);
+
+    const response = await fetch(targetUrl, {
+      method: "GET",
+      headers: {
+        "Accept": "application/json"
+      },
+      signal: controller.signal
+    });
+
+    if (!response.ok) return [];
+
+    const data = await response.json();
+
+    if (!data || !Array.isArray(data.streams)) {
+      return [];
+    }
+
+    return data.streams
+      .filter(isAllowedStream)
+      .map(formatStreamCustom);
+  } catch {
+    return [];
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
 }
 
 async function fetchAddonStreams(addon, path) {
-  const animeMatch = path.match(
-    /^\/stream\/anime\/(.+)$/i
-  );
+  const animeMatch = path.match(/^\/stream\/anime\/(.+)$/i);
 
   if (animeMatch) {
-    // Coba tipe anime terlebih dahulu
     const animeStreams = await fetchOnePath(addon, path);
 
     if (animeStreams.length > 0) {
       return animeStreams;
     }
 
-    // Fallback ke tipe series
     return fetchOnePath(
       addon,
-      "/stream/series/" + animeMatch[1]
+      `/stream/series/${animeMatch[1]}`
     );
   }
 
   return fetchOnePath(addon, path);
 }
-    });
 
-    if (!response.ok) return [];
+function removeDuplicateStreams(streams) {
+  const seen = new Set();
 
-    const data = await response.json();
-    if (!data || !Array.isArray(data.streams)) return [];
+  return streams.filter(stream => {
+    const key = stream.url;
 
-    return data.streams
-      .filter(isAllowedStream)
-      .map(stream => formatStreamCustom(stream, addon.name));
-  } catch {
-    return [];
-  } finally {
-    if (timeoutId) clearTimeout(timeoutId);
-  }
+    if (!key || seen.has(key)) {
+      return false;
+    }
+
+    seen.add(key);
+    return true;
+  });
 }
 
 export default {
@@ -225,22 +284,41 @@ export default {
     }
 
     if (request.method !== "GET") {
-      return jsonResponse({ error: "Method Not Allowed" }, 405);
+      return jsonResponse(
+        { error: "Method Not Allowed" },
+        405
+      );
     }
 
     if (path === "/" || path === "/manifest.json") {
       return jsonResponse(COMBINED_MANIFEST);
     }
 
+    if (path === "/health") {
+      const addons = getAddons(env);
+
+      return jsonResponse({
+        status: "ok",
+        addonCount: addons.length,
+        version: VERSION
+      });
+    }
+
     if (path.startsWith("/stream/")) {
       const addons = getAddons(env);
+
       const results = await Promise.all(
         addons.map(addon => fetchAddonStreams(addon, path))
       );
 
-      return jsonResponse({ streams: results.flat() });
+      const streams = removeDuplicateStreams(results.flat());
+
+      return jsonResponse({ streams });
     }
 
-    return jsonResponse({ error: "Not Found" }, 404);
+    return jsonResponse(
+      { error: "Not Found" },
+      404
+    );
   }
 };
