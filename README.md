@@ -1,51 +1,72 @@
-# Waguri
+Waguri
 
-Addon HTTP untuk Nuvio / Stremio.
+Waguri adalah addon agregator stream untuk Nuvio / Stremio. Menggabungkan beberapa sumber stream melalui satu manifest.
 
-## Sumber yang digabungkan
+Install
+
+Salin URL berikut dan tambahkan melalui menu Addon di Nuvio atau Stremio:
+
+https://waguri.n4pxyz.workers.dev/manifest.json
+
+Pengguna cukup memasang satu addon, yaitu Waguri.
+
+Sumber
 
 - PenguPlay
 - CNCVerse Bridge
 - PencariMovie
 
-## Struktur project
+Fitur
 
-```text
+- Satu manifest untuk beberapa sumber.
+- Mendukung Movie, Series, dan Anime.
+- Menggabungkan hasil stream.
+- Menghapus stream duplikat.
+- Label sumber keluaran menggunakan nama Waguri.
+
+Endpoint
+
+Endpoint| Fungsi
+"/manifest.json"| Manifest addon
+"/stream/{type}/{id}.json"| Mengambil stream
+"/health"| Memeriksa status Worker
+
+Konfigurasi Cloudflare Secrets
+
+Tambahkan ketiga Secret berikut di Cloudflare Dashboard → Workers & Pages → "waguri" → Settings → Variables and Secrets.
+
+Secret| Value
+"PENGU_MANIFEST_URL"| URL manifest PenguPlay
+"CNCVERSE_MANIFEST_URL"| URL manifest CNCVerse
+"PENCARIMOVIE_MANIFEST_URL"| URL manifest PencariMovie
+
+Isi setiap value dengan URL manifest lengkap.
+
+Keamanan: Jangan menyimpan URL bertoken atau API key di repository publik. Gunakan Cloudflare Secrets.
+
+Struktur Project
+
 Waguri/
 ├── src/
 │   └── index.js
 ├── wrangler.toml
 └── README.md
-```
 
-## Konfigurasi rahasia Cloudflare
+Deployment
 
-Tambahkan Secret pada Worker bernama `waguri`:
+1. Hubungkan repository "N4pxyz/Waguri" ke Cloudflare Workers.
+2. Pilih branch "main".
+3. Kosongkan Build command.
+4. Deploy command: "npx wrangler deploy".
+5. Tambahkan ketiga Cloudflare Secrets.
+6. Jalankan deployment.
 
-| Name | Value |
-|---|---|
-| `PENGU_MANIFEST_URL` | URL manifest PenguPlay dengan token aktif |
+Pastikan "compatibility_date" di "wrangler.toml" bukan tanggal masa depan.
 
-Jangan menyimpan URL bertoken atau API key di repository Public. Jika token sebelumnya sudah terunggah atau dibagikan, cabut/perbarui token tersebut terlebih dahulu.
+Catatan
 
-## GitHub Auto Deploy
+Ketersediaan stream bergantung pada layanan sumber yang dikonfigurasi. Gunakan addon sesuai ketentuan layanan dan hukum yang berlaku.
 
-1. Buka Cloudflare Dashboard → Workers & Pages.
-2. Pilih Worker `waguri`.
-3. Buka Settings → Builds → Connect.
-4. Pilih repository `N4pxyz/Waguri`.
-5. Production branch: `main`.
-6. Build command: kosongkan.
-7. Deploy command: `npx wrangler deploy`.
-8. Simpan koneksi.
+Version
 
-Pastikan nama Worker di Cloudflare sama dengan `name` di `wrangler.toml`.
-
-## Endpoint
-
-- Manifest: `/` atau `/manifest.json`
-- Stream: `/stream/{type}/{id}.json`
-
-## Versi
-
-`1.6.1`
+"1.7.0"
