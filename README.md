@@ -1,0 +1,2 @@
+# Waguri
+Addon http nuvio
