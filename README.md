@@ -1,29 +1,29 @@
-Waguri
-
-Addon aggregator untuk Nuvio / Stremio.
+### Addon aggregator untuk Nuvio / Stremio.
 
 Menggabungkan beberapa sumber stream dalam satu addon.
 
-Install
+### Install
 
 Tambahkan URL berikut ke Nuvio atau Stremio:
 
 https://waguri.n4pxyz.workers.dev/manifest.json
 
-Sources
+### Sources
 
 - PenguPlay
 - CNCVerse
 - PencariMovie
 
-Features
+### Features
 
 - Movie, Series & Anime
 - Multiple stream sources
 - Automatic stream merging
 
-Version
+### Version
 
 "1.7.0"
 
 Developed by N4pxyz
+
+[GitHub](https://github.com/N4pxyz)
