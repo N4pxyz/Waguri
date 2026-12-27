@@ -170,20 +170,27 @@ function isAllowedStream(stream) {
 }
 
 async function fetchAddonStreams(addon, path) {
-  let timeoutId;
+  const animeMatch = path.match(
+    /^\/stream\/anime\/(.+)$/i
+  );
 
-  try {
-    const baseUrl = addon.manifestUrl.replace(/\/manifest\.json\/?$/, "");
-    const targetUrl = `${baseUrl.replace(/\\/+$/, "")}${path}`;
+  if (animeMatch) {
+    // Coba tipe anime terlebih dahulu
+    const animeStreams = await fetchOnePath(addon, path);
 
-    const controller = new AbortController();
-    timeoutId = setTimeout(() => controller.abort(), 8000);
+    if (animeStreams.length > 0) {
+      return animeStreams;
+    }
 
-    const response = await fetch(targetUrl, {
-      signal: controller.signal,
-      headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; Waguri/1.6.1; Stremio)"
-      }
+    // Fallback ke tipe series
+    return fetchOnePath(
+      addon,
+      "/stream/series/" + animeMatch[1]
+    );
+  }
+
+  return fetchOnePath(addon, path);
+}
     });
 
     if (!response.ok) return [];
