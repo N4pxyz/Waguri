@@ -22,7 +22,7 @@ https://waguri.n4pxyz.workers.dev/manifest.json
 
 ### Version
 
-"1.7.0"
+"1.8.1"
 
 Developed by N4pxyz
 
