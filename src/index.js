@@ -1,7 +1,15 @@
 
 /*
  * Waguri Worker
- * Version: 1.7.0
+ * Version: 1.8.0
+ *
+ * Fix:
+ * - Preserve original internal source (Arctic, Miruro, 4KHDHub, etc.)
+ * - Never overwrite source with Waguri
+ * - Preserve original stream metadata
+ * - Improve audio and subtitle extraction
+ * - Improve stream deduplication
+ * - Improve title and episode parsing
  *
  * Required Cloudflare Secrets:
  * PENGU_MANIFEST_URL
@@ -9,19 +17,13 @@
  * PENCARIMOVIE_MANIFEST_URL
  */
 
-const VERSION = "1.7.0";
+const VERSION = "1.8.0";
 
 function getAddons(env) {
   return [
-    {
-      manifestUrl: env.PENGU_MANIFEST_URL || ""
-    },
-    {
-      manifestUrl: env.CNCVERSE_MANIFEST_URL || ""
-    },
-    {
-      manifestUrl: env.PENCARIMOVIE_MANIFEST_URL || ""
-    }
+    { manifestUrl: env.PENGU_MANIFEST_URL || "" },
+    { manifestUrl: env.CNCVERSE_MANIFEST_URL || "" },
+    { manifestUrl: env.PENCARIMOVIE_MANIFEST_URL || "" }
   ].filter(addon => addon.manifestUrl);
 }
 
@@ -78,6 +80,10 @@ function jsonResponse(data, status = 200) {
   });
 }
 
+// ======================================================
+// STREAM VALIDATION
+// ======================================================
+
 function isAllowedStream(stream) {
   if (!stream || typeof stream.url !== "string" || !stream.url) {
     return false;
@@ -89,96 +95,220 @@ function isAllowedStream(stream) {
     return false;
   }
 
-  const text = (
-    `${stream.name || ""} ${stream.title || ""} ${stream.description || ""}`
-  ).toLowerCase();
+  const text = [
+    stream.name,
+    stream.title,
+    stream.description
+  ].filter(Boolean).join(" ").toLowerCase();
 
   return !BLOCKED_KEYWORDS.some(keyword => text.includes(keyword));
 }
 
-function formatStreamCustom(stream) {
-  const rawName = stream.name || "";
-  const rawDesc = stream.description || stream.title || "";
-  const fullText = `${rawName} ${rawDesc}`;
+// ======================================================
+// SOURCE DETECTION
+// ======================================================
 
-  const resMatch = fullText.match(
+function cleanSource(value) {
+  if (typeof value !== "string") return "";
+
+  return value
+    .replace(/^[\s:|•·-]+|[\s:|•·-]+$/g, "")
+    .trim();
+}
+
+function getOriginalSource(stream) {
+  // Check explicit metadata fields first.
+  const fields = [
+    stream.source,
+    stream.provider,
+    stream.site,
+    stream.service,
+    stream.providerName,
+    stream.sourceName
+  ];
+
+  for (const value of fields) {
+    if (typeof value === "string" && cleanSource(value)) {
+      return cleanSource(value);
+    }
+  }
+
+  // Check source information in name, description and title.
+  const texts = [
+    stream.description,
+    stream.name,
+    stream.title
+  ].filter(value => typeof value === "string");
+
+  for (const text of texts) {
+    const match = text.match(
+      /(?:^|\n)\s*(?:source|provider|site)\s*:\s*([^\r\n]+)/i
+    );
+
+    if (match && cleanSource(match[1])) {
+      return cleanSource(match[1]);
+    }
+  }
+
+  // No source found: do not invent one.
+  return "";
+}
+
+// ======================================================
+// METADATA EXTRACTION
+// ======================================================
+
+function extractAudio(text) {
+  const result = [];
+
+  if (/\b(japanese|jpn|jap)\b/i.test(text)) {
+    result.push("Japanese");
+  }
+
+  if (/\b(indonesian|indo)\b/i.test(text)) {
+    result.push("Indonesian");
+  }
+
+  if (/\b(multi|dual)\b/i.test(text)) {
+    result.push("Multi");
+  }
+
+  if (/\b(english|eng)\b/i.test(text)) {
+    result.push("English");
+  }
+
+  return [...new Set(result)];
+}
+
+function extractSubtitles(text) {
+  const result = [];
+
+  if (/\b(indonesian|bahasa indonesia|indo)\b/i.test(text)) {
+    result.push("Indonesian");
+  }
+
+  if (/\b(english|eng)\b/i.test(text)) {
+    result.push("English");
+  }
+
+  if (/\bmulti\b/i.test(text)) {
+    result.push("Multi");
+  }
+
+  return [...new Set(result)];
+}
+
+function extractResolution(text) {
+  const match = text.match(
     /\b(2160p|4K|1080p|720p|480p|360p)\b/i
   );
 
-  const resolution = resMatch
-    ? resMatch[1].toLowerCase()
-    : "Direct";
+  if (!match) return "Direct";
 
-  let titleLine = rawDesc
-    .split("\n")
-    .find(line => line.trim() && !/^(source|audio|sub(?:titles)?):/i.test(line))
-    || "";
+  return match[1].toLowerCase();
+}
 
-  titleLine = titleLine
+function extractEpisode(text) {
+  const match = text.match(
+    /\bS(\d{1,2})\s*E(\d{1,3})\b/i
+  );
+
+  if (!match) return "";
+
+  return `S${match[1].padStart(2, "0")} E${match[2].padStart(2, "0")}`;
+}
+
+function extractTitle(text) {
+  const lines = text.split(/\r?\n/);
+
+  let title = lines.find(line => {
+    const value = line.trim();
+
+    return value &&
+      !/^(source|provider|site|audio|sub(?:titles)?):/i.test(value);
+  }) || "";
+
+  title = title
     .replace(/^[^\w\s(\[]+\s*/, "")
     .replace(/\s*-\s*Episode\s*\d+.*$/i, "")
-    .replace(/[\s•·.-]*S\d{1,2}E\d{1,3}.*$/i, "")
+    .replace(/\bS\d{1,2}\s*E\d{1,3}\b.*$/i, "")
     .replace(/\(\d{4}\).*$/, "")
     .replace(/\.(mp4|mkv|avi)$/i, "")
     .replace(/\./g, " ")
     .trim();
 
-  if (titleLine.length > 35) {
-    titleLine = titleLine.substring(0, 35).trim() + "...";
+  if (title.length > 45) {
+    title = title.substring(0, 45).trim() + "...";
   }
 
-  const seMatch = fullText.match(/\bS(\d{1,2})E(\d{1,3})\b/i);
+  return title;
+}
 
-  const seasonEpisode = seMatch
-    ? `S${seMatch[1].padStart(2, "0")} E${seMatch[2].padStart(2, "0")}`
-    : "";
+// ======================================================
+// STREAM FORMATTER
+// ======================================================
 
-  const line1 = [titleLine, seasonEpisode]
-    .filter(Boolean)
-    .join("  ");
+function formatStreamCustom(stream) {
+  const rawName = stream.name || "";
+  const rawDesc = stream.description || "";
+  const rawTitle = stream.title || "";
 
-  const audioMatch = rawDesc.match(/Audio:[^\n]+/i);
-  const audioText = audioMatch ? audioMatch[0] : fullText;
-  const audios = [];
+  const fullText = [
+    rawName,
+    rawDesc,
+    rawTitle
+  ].filter(Boolean).join("\n");
 
-  if (/\b(japanese|jpn|jap)\b/i.test(audioText)) {
-    audios.push("Japanese");
-  }
+  const resolution = extractResolution(fullText);
 
-  if (/\b(indonesian|indo|ind)\b/i.test(audioText)) {
-    audios.push("Indonesian");
-  }
+  const source = getOriginalSource(stream);
 
-  if (/\b(multi|dual)\b/i.test(audioText)) {
-    audios.push("Multi");
-  }
+  const titleLine = extractTitle(
+    rawDesc || rawTitle || rawName
+  );
 
-  const subMatch = rawDesc.match(/Sub(?:titles)?:[^\n]+/i);
-  const subText = subMatch ? subMatch[0] : fullText;
-  const subs = [];
+  const episode = extractEpisode(fullText);
 
-  if (/\b(indonesian|bahasa indonesia|indo|ind)\b/i.test(subText)) {
-    subs.push("Indonesian");
-  }
+  const displayTitle = [
+    titleLine,
+    episode
+  ].filter(Boolean).join("  ");
 
-  if (/\bmulti\b/i.test(subText)) {
-    subs.push("Multi");
-  }
+  // Extract audio only from explicit audio metadata
+  const audioMatch = fullText.match(
+    /Audio\s*:\s*([^\r\n]+)/i
+  );
+
+  const audios = audioMatch
+    ? extractAudio(audioMatch[1])
+    : [];
+
+  // Extract subtitle only from explicit subtitle metadata
+  const subMatch = fullText.match(
+    /Sub(?:titles)?\s*:\s*([^\r\n]+)/i
+  );
+
+  const subtitles = subMatch
+    ? extractSubtitles(subMatch[1])
+    : [];
 
   const description = [
-    line1,
-    "Source: Waguri",
+    displayTitle,
+    source ? `Source: ${source}` : "",
     audios.length ? `Audio: ${audios.join(", ")}` : "",
-    subs.length ? `Sub: ${subs.join(", ")}` : ""
+    subtitles.length ? `Sub: ${subtitles.join(", ")}` : ""
   ].filter(Boolean).join("\n");
 
   return {
     ...stream,
     name: resolution,
-    description,
-    title: undefined
+    description
   };
 }
+
+// ======================================================
+// URL BUILDER
+// ======================================================
 
 function buildStreamUrl(manifestUrl, path) {
   const base = new URL(manifestUrl);
@@ -198,19 +328,30 @@ function buildStreamUrl(manifestUrl, path) {
   return base.toString();
 }
 
+// ======================================================
+// FETCH STREAMS
+// ======================================================
+
 async function fetchOnePath(addon, path) {
   let timeoutId;
 
   try {
-    const targetUrl = buildStreamUrl(addon.manifestUrl, path);
+    const targetUrl = buildStreamUrl(
+      addon.manifestUrl,
+      path
+    );
+
     const controller = new AbortController();
 
-    timeoutId = setTimeout(() => controller.abort(), 12000);
+    timeoutId = setTimeout(
+      () => controller.abort(),
+      12000
+    );
 
     const response = await fetch(targetUrl, {
       method: "GET",
       headers: {
-        "Accept": "application/json"
+        Accept: "application/json"
       },
       signal: controller.signal
     });
@@ -226,18 +367,25 @@ async function fetchOnePath(addon, path) {
     return data.streams
       .filter(isAllowedStream)
       .map(formatStreamCustom);
-  } catch {
+
+  } catch (error) {
     return [];
+
   } finally {
     if (timeoutId) clearTimeout(timeoutId);
   }
 }
 
 async function fetchAddonStreams(addon, path) {
-  const animeMatch = path.match(/^\/stream\/anime\/(.+)$/i);
+  const animeMatch = path.match(
+    /^\/stream\/anime\/(.+)$/i
+  );
 
   if (animeMatch) {
-    const animeStreams = await fetchOnePath(addon, path);
+    const animeStreams = await fetchOnePath(
+      addon,
+      path
+    );
 
     if (animeStreams.length > 0) {
       return animeStreams;
@@ -252,20 +400,36 @@ async function fetchAddonStreams(addon, path) {
   return fetchOnePath(addon, path);
 }
 
+// ======================================================
+// DUPLICATE FILTER
+// ======================================================
+
 function removeDuplicateStreams(streams) {
   const seen = new Set();
 
   return streams.filter(stream => {
-    const key = stream.url;
+    if (!stream.url) return false;
 
-    if (!key || seen.has(key)) {
+    // Keep streams with different metadata separate.
+    const key = [
+      stream.url,
+      stream.name || "",
+      stream.description || ""
+    ].join("|");
+
+    if (seen.has(key)) {
       return false;
     }
 
     seen.add(key);
+
     return true;
   });
 }
+
+// ======================================================
+// MAIN WORKER
+// ======================================================
 
 export default {
   async fetch(request, env) {
@@ -290,7 +454,10 @@ export default {
       );
     }
 
-    if (path === "/" || path === "/manifest.json") {
+    if (
+      path === "/" ||
+      path === "/manifest.json"
+    ) {
       return jsonResponse(COMBINED_MANIFEST);
     }
 
@@ -299,8 +466,9 @@ export default {
 
       return jsonResponse({
         status: "ok",
-        addonCount: addons.length,
-        version: VERSION
+        name: "Waguri",
+        version: VERSION,
+        addonCount: addons.length
       });
     }
 
@@ -308,12 +476,18 @@ export default {
       const addons = getAddons(env);
 
       const results = await Promise.all(
-        addons.map(addon => fetchAddonStreams(addon, path))
+        addons.map(addon =>
+          fetchAddonStreams(addon, path)
+        )
       );
 
-      const streams = removeDuplicateStreams(results.flat());
+      const streams = removeDuplicateStreams(
+        results.flat()
+      );
 
-      return jsonResponse({ streams });
+      return jsonResponse({
+        streams
+      });
     }
 
     return jsonResponse(
