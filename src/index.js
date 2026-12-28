@@ -1,43 +1,39 @@
 
 /*
  * Waguri Worker
- * Version: 1.8.0
+ * Version: 1.8.1
  *
- * Based on original Waguri 1.6.0
- *
- * Fix:
- * - Preserve internal provider source
- * - Support Arctic, 4KHDHub, Miruro, etc.
- * - Addon name only as source fallback
- * - Improve metadata extraction
- * - Fix Japanese spelling
- * - Add safe stream deduplication
- * - Improve timeout handling
+ * Required Cloudflare Secrets:
+ * PENGU_MANIFEST_URL
+ * CNCVERSE_MANIFEST_URL
+ * PENCARIMOVIE_MANIFEST_URL
  */
 
 // =========================================================================
-// KONFIGURASI ADDON
+// CONFIGURATION
 // =========================================================================
 
-const VERSION = "1.8.0";
+const VERSION = "1.8.1";
 
-const ADDONS = [
-  {
-    name: "PenguPlay",
-    manifestUrl: "https://pengu.uk/%7B%22auth_token%22%3A%22rCW7SxptgHto3uY9ICDENiCU5AXAWNQa8TDkBNvvr0Y%22%7D/manifest.json"
-  },
-  {
-    name: "CNCVerse",
-    manifestUrl: "https://cncverse.dpdns.org/u/p_3ab7x5qpcomr/manifest.json"
-  },
-  {
-    name: "PencariMovie",
-    manifestUrl: "https://stream1.pencarimovie.com/eyJ2IjoxLCJjIjowfQ/manifest.json"
-  }
-];
+function getAddons(env) {
+  return [
+    {
+      name: "PenguPlay",
+      manifestUrl: env.PENGU_MANIFEST_URL || ""
+    },
+    {
+      name: "CNCVerse",
+      manifestUrl: env.CNCVERSE_MANIFEST_URL || ""
+    },
+    {
+      name: "PencariMovie",
+      manifestUrl: env.PENCARIMOVIE_MANIFEST_URL || ""
+    }
+  ].filter(addon => addon.manifestUrl);
+}
 
 // =========================================================================
-// FILTER SPAM
+// SPAM FILTER
 // =========================================================================
 
 const BLOCKED_KEYWORDS = [
@@ -72,7 +68,7 @@ const BLOCKED_URL_DOMAINS = [
 ];
 
 // =========================================================================
-// MANIFEST GABUNGAN
+// COMBINED MANIFEST
 // =========================================================================
 
 const COMBINED_MANIFEST = {
@@ -92,7 +88,6 @@ const COMBINED_MANIFEST = {
 // =========================================================================
 
 function getInternalSource(stream) {
-  // Explicit source metadata
   const fields = [
     stream.source,
     stream.provider,
@@ -108,7 +103,6 @@ function getInternalSource(stream) {
     }
   }
 
-  // Source written in description
   const texts = [
     stream.description,
     stream.title,
@@ -217,7 +211,7 @@ function formatStreamCustom(stream, addonName) {
     seasonEpisode
   ].filter(Boolean).join("  ");
 
-  // 4. Preserve internal source
+  // 4. Internal source
   const internalSource = getInternalSource(stream);
 
   const indexer = internalSource || (
@@ -405,7 +399,7 @@ async function fetchAddonWithFallback(addon, path) {
 // =========================================================================
 
 export default {
-  async fetch(request) {
+  async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
 
@@ -442,13 +436,15 @@ export default {
         JSON.stringify({
           status: "ok",
           version: VERSION,
-          addonCount: ADDONS.length
+          addonCount: getAddons(env).length
         }),
         { headers: corsHeaders }
       );
     }
 
     if (path.startsWith("/stream/")) {
+      const ADDONS = getAddons(env);
+
       const results = await Promise.all(
         ADDONS.map(addon =>
           fetchAddonWithFallback(addon, path)
