@@ -1,23 +1,24 @@
 
 /*
  * Waguri Worker
- * Version: 1.8.1
+ * Version: 1.8.2
  *
  * Required Cloudflare Secrets:
  * PENGU_MANIFEST_URL
  * CNCVERSE_MANIFEST_URL
  * PENCARIMOVIE_MANIFEST_URL
+ * SUBSENSE_MANIFEST_URL
  */
 
 // =========================================================================
 // CONFIGURATION
 // =========================================================================
 
-const VERSION = "1.8.1";
+const VERSION = "1.8.2";
 
+// STREAM ADDONS
 function getAddons(env) {
   return [
-    
     {
       name: "CNCVerse",
       manifestUrl: env.CNCVERSE_MANIFEST_URL || ""
@@ -29,6 +30,16 @@ function getAddons(env) {
     {
       name: "PencariMovie",
       manifestUrl: env.PENCARIMOVIE_MANIFEST_URL || ""
+    }
+  ].filter(addon => addon.manifestUrl);
+}
+
+// SUBTITLE ADDONS
+function getSubtitleAddons(env) {
+  return [
+    {
+      name: "SubSense",
+      manifestUrl: env.SUBSENSE_MANIFEST_URL || ""
     }
   ].filter(addon => addon.manifestUrl);
 }
@@ -58,7 +69,7 @@ const BLOCKED_KEYWORDS = [
   "buy me a coffee",
   "discord",
   "dub",
-  "h-sub
+  "h-sub"
 ];
 
 const BLOCKED_URL_DOMAINS = [
@@ -78,9 +89,9 @@ const COMBINED_MANIFEST = {
   id: "com.custom.waguri.wrapper",
   version: VERSION,
   name: "Waguri",
-  description: "Gabungan PenguPlay, CNCVerse Bridge, dan PencariMovie",
+  description: "Gabungan CNCVerse, PenguPlay, PencariMovie dan SubSense",
   logo: "https://raw.githubusercontent.com/N4pxyz/Gambar/main/KaorukoWaguri.gif",
-  resources: ["stream"],
+  resources: ["stream", "subtitles"],
   types: ["movie", "series", "anime"],
   idPrefixes: ["tt", "tmdb", "kitsu", "anilist"],
   catalogs: []
@@ -273,10 +284,6 @@ function isAllowedStream(stream) {
     return false;
   }
 
-  if (stream.externalUrl && !stream.url) {
-    return false;
-  }
-
   const streamUrl = stream.url.toLowerCase();
 
   if (
@@ -299,7 +306,7 @@ function isAllowedStream(stream) {
 }
 
 // =========================================================================
-// DUPLICATE FILTER
+// STREAM DUPLICATE FILTER
 // =========================================================================
 
 function removeDuplicateStreams(streams) {
@@ -320,7 +327,7 @@ function removeDuplicateStreams(streams) {
 }
 
 // =========================================================================
-// FETCH ADDON
+// FETCH STREAM ADDON
 // =========================================================================
 
 async function fetchAddonStreams(addon, path) {
@@ -330,7 +337,7 @@ async function fetchAddonStreams(addon, path) {
     const baseUrl = addon.manifestUrl.replace(
       /\/manifest\.json\/?$/,
       ""
-    );
+    ).replace(/\/+$/, "");
 
     const targetUrl = `${baseUrl}${path}`;
 
@@ -398,6 +405,79 @@ async function fetchAddonWithFallback(addon, path) {
 }
 
 // =========================================================================
+// SUBTITLE PROVIDER
+// =========================================================================
+
+async function fetchSubSenseSubtitles(addon, path) {
+  let timeoutId;
+
+  try {
+    const baseUrl = addon.manifestUrl.replace(
+      /\/manifest\.json\/?$/,
+      ""
+    ).replace(/\/+$/, "");
+
+    const targetUrl = `${baseUrl}${path}`;
+
+    const controller = new AbortController();
+
+    timeoutId = setTimeout(
+      () => controller.abort(),
+      12000
+    );
+
+    const response = await fetch(targetUrl, {
+      signal: controller.signal,
+      headers: {
+        "User-Agent": "Mozilla/5.0",
+        "Accept": "application/json"
+      }
+    });
+
+    if (!response.ok) return [];
+
+    const data = await response.json();
+
+    if (!data || !Array.isArray(data.subtitles)) {
+      return [];
+    }
+
+    return data.subtitles.filter(
+      subtitle =>
+        subtitle &&
+        typeof subtitle.url === "string" &&
+        subtitle.url
+    );
+
+  } catch (error) {
+    return [];
+
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
+}
+
+// =========================================================================
+// SUBTITLE DUPLICATE FILTER
+// =========================================================================
+
+function removeDuplicateSubtitles(subtitles) {
+  const seen = new Set();
+
+  return subtitles.filter(subtitle => {
+    const key = [
+      subtitle.url,
+      subtitle.lang || ""
+    ].join("|");
+
+    if (seen.has(key)) return false;
+
+    seen.add(key);
+    return true;
+  });
+}
+
+// =========================================================================
 // MAIN WORKER
 // =========================================================================
 
@@ -413,6 +493,7 @@ export default {
       "Content-Type": "application/json; charset=utf-8"
     };
 
+    // OPTIONS
     if (request.method === "OPTIONS") {
       return new Response(null, {
         status: 204,
@@ -420,6 +501,7 @@ export default {
       });
     }
 
+    // METHOD CHECK
     if (request.method !== "GET") {
       return new Response(
         JSON.stringify({ error: "Method Not Allowed" }),
@@ -427,6 +509,7 @@ export default {
       );
     }
 
+    // MANIFEST
     if (path === "/" || path === "/manifest.json") {
       return new Response(
         JSON.stringify(COMBINED_MANIFEST),
@@ -434,23 +517,57 @@ export default {
       );
     }
 
+    // HEALTH CHECK
     if (path === "/health") {
       return new Response(
         JSON.stringify({
           status: "ok",
           version: VERSION,
-          addonCount: getAddons(env).length
+          addonCount: getAddons(env).length,
+          subtitleAddonCount: getSubtitleAddons(env).length,
+          subtitleProviders: getSubtitleAddons(env).map(
+            addon => addon.name
+          )
         }),
         { headers: corsHeaders }
       );
     }
 
+    // SUBTITLES
+    if (path.startsWith("/subtitles/")) {
+      const subtitleAddons = getSubtitleAddons(env);
+
+      const results = await Promise.all(
+        subtitleAddons.map(addon =>
+          fetchSubSenseSubtitles(
+            addon,
+            path + url.search
+          )
+        )
+      );
+
+      const mergedSubtitles = removeDuplicateSubtitles(
+        results.flat()
+      );
+
+      return new Response(
+        JSON.stringify({
+          subtitles: mergedSubtitles
+        }),
+        { headers: corsHeaders }
+      );
+    }
+
+    // STREAMS
     if (path.startsWith("/stream/")) {
       const ADDONS = getAddons(env);
 
       const results = await Promise.all(
         ADDONS.map(addon =>
-          fetchAddonWithFallback(addon, path)
+          fetchAddonWithFallback(
+            addon,
+            path + url.search
+          )
         )
       );
 
@@ -459,11 +576,14 @@ export default {
       );
 
       return new Response(
-        JSON.stringify({ streams: mergedStreams }),
+        JSON.stringify({
+          streams: mergedStreams
+        }),
         { headers: corsHeaders }
       );
     }
 
+    // NOT FOUND
     return new Response(
       JSON.stringify({ error: "Not Found" }),
       { status: 404, headers: corsHeaders }
