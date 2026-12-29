@@ -1,29 +1,22 @@
-### Addon aggregator untuk Nuvio / Stremio.
+### Addon aggregator untuk Nuvio yang menggabungkan beberapa provider stream dan subtitle.
 
-Menggabungkan beberapa sumber stream dalam satu addon.
+### Providers
 
-### Install
+Provider| Type
+CNCVerse| Stream
+PenguPlay| Stream
+PencariMovie| Stream
+SubSense| Subtitle
 
-Tambahkan URL berikut ke Nuvio atau Stremio:
+### Installation
+
+Tambahkan URL manifest Waguri ke Nuvio:
 
 https://waguri.n4pxyz.workers.dev/manifest.json
 
-### Sources
 
-- PenguPlay
-- CNCVerse
-- PencariMovie
+### Developer
 
-### Features
-
-- Movie, Series & Anime
-- Multiple stream sources
-- Automatic stream merging
-
-### Version
-
-"1.8.1"
-
-Developed by N4pxyz
+N4pxyz
 
 [GitHub](https://github.com/N4pxyz)
