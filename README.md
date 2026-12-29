@@ -10,17 +10,14 @@
 | PencariMovie | Stream |
 | SubSense | Subtitle |
 
-### Installation
-
+Installation
 
 Tambahkan URL manifest Waguri ke Nuvio:
 
-```text
-https://waguri.n4pxyz.workers.dev/manifest.json```
+https://waguri.n4pxyz.workers.dev/manifest.json
 
-
-### Developer
+Developer
 
 N4pxyz
 
-[GitHub](https://github.com/N4pxyz)
+"GitHub" (https://github.com/N4pxyz)
