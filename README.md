@@ -12,8 +12,10 @@
 
 ### Installation
 
+
 Tambahkan URL manifest Waguri ke Nuvio:
 
+```text
 https://waguri.n4pxyz.workers.dev/manifest.json
 
 
