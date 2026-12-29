@@ -89,7 +89,7 @@ const COMBINED_MANIFEST = {
   id: "com.custom.waguri.wrapper",
   version: VERSION,
   name: "Waguri",
-  description: "Gabungan CNCVerse, PenguPlay, PencariMovie dan SubSense",
+  description: "Waguri my bini 😻",
   logo: "https://raw.githubusercontent.com/N4pxyz/Gambar/main/KaorukoWaguri.gif",
   resources: ["stream", "subtitles"],
   types: ["movie", "series", "anime"],
