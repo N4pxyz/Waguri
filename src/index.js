@@ -57,6 +57,7 @@ const BLOCKED_KEYWORDS = [
   "buy me a coffee",
   "discord"
   "Dub"
+  "DUB"
 ];
 
 const BLOCKED_URL_DOMAINS = [
