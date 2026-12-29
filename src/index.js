@@ -1,7 +1,9 @@
 
 /*
  * Waguri Worker
- * Version: 1.8.2
+ * Version: 1.8.3
+ *
+ * Cache Optimization
  *
  * Required Cloudflare Secrets:
  * PENGU_MANIFEST_URL
@@ -14,7 +16,13 @@
 // CONFIGURATION
 // =========================================================================
 
-const VERSION = "1.8.2";
+const VERSION = "1.8.3";
+
+const CACHE_TTL = {
+  manifest: 3600,
+  streams: 300,
+  subtitles: 900
+};
 
 // STREAM ADDONS
 function getAddons(env) {
@@ -42,6 +50,64 @@ function getSubtitleAddons(env) {
       manifestUrl: env.SUBSENSE_MANIFEST_URL || ""
     }
   ].filter(addon => addon.manifestUrl);
+}
+
+// =========================================================================
+// CACHE SYSTEM
+// =========================================================================
+
+async function withCache(request, ttl, handler) {
+  const cache = caches.default;
+
+  const cacheKey = new Request(request.url, {
+    method: "GET"
+  });
+
+  // 1. CHECK CACHE
+  try {
+    const cached = await cache.match(cacheKey);
+
+    if (cached) {
+      return cached;
+    }
+  } catch (error) {
+    // Continue without cache
+  }
+
+  // 2. FETCH FRESH DATA
+  const response = await handler();
+
+  // 3. SAVE SUCCESSFUL RESPONSE
+  if (response.status === 200) {
+    const headers = new Headers(response.headers);
+
+    headers.set(
+      "Cache-Control",
+      `public, max-age=${ttl}`
+    );
+
+    const cacheableResponse = new Response(
+      response.body,
+      {
+        status: response.status,
+        statusText: response.statusText,
+        headers
+      }
+    );
+
+    try {
+      await cache.put(
+        cacheKey,
+        cacheableResponse.clone()
+      );
+    } catch (error) {
+      // Cache failure must not break the response
+    }
+
+    return cacheableResponse;
+  }
+
+  return response;
 }
 
 // =========================================================================
@@ -198,10 +264,8 @@ function formatStreamCustom(stream, addonName) {
 
   const fullText = `${rawName} ${rawDesc}`;
 
-  // 1. Resolution
   const resolution = extractResolution(fullText);
 
-  // 2. Clean title
   let titleLine = rawDesc.split("\n")[0] || "";
 
   titleLine = titleLine
@@ -217,7 +281,6 @@ function formatStreamCustom(stream, addonName) {
     titleLine = titleLine.substring(0, 25).trim() + "...";
   }
 
-  // 3. Season and episode
   const seasonEpisode = extractEpisode(fullText);
 
   const line1 = [
@@ -225,7 +288,6 @@ function formatStreamCustom(stream, addonName) {
     seasonEpisode
   ].filter(Boolean).join("  ");
 
-  // 4. Internal source
   const internalSource = getInternalSource(stream);
 
   const indexer = internalSource || (
@@ -234,7 +296,6 @@ function formatStreamCustom(stream, addonName) {
 
   const line2 = `Source: ${indexer}`;
 
-  // 5. Audio
   const audioMatch = rawDesc.match(/Audio:\s*([^\n]+)/i);
 
   const audioText = audioMatch
@@ -247,7 +308,6 @@ function formatStreamCustom(stream, addonName) {
     ? `Audio: ${audios.join(", ")}`
     : "";
 
-  // 6. Subtitles
   const subMatch = rawDesc.match(/Sub(?:titles)?:\s*([^\n]+)/i);
 
   const subText = subMatch
@@ -511,9 +571,13 @@ export default {
 
     // MANIFEST
     if (path === "/" || path === "/manifest.json") {
-      return new Response(
-        JSON.stringify(COMBINED_MANIFEST),
-        { headers: corsHeaders }
+      return withCache(
+        request,
+        CACHE_TTL.manifest,
+        async () => new Response(
+          JSON.stringify(COMBINED_MANIFEST),
+          { headers: corsHeaders }
+        )
       );
     }
 
@@ -535,51 +599,63 @@ export default {
 
     // SUBTITLES
     if (path.startsWith("/subtitles/")) {
-      const subtitleAddons = getSubtitleAddons(env);
+      return withCache(
+        request,
+        CACHE_TTL.subtitles,
+        async () => {
+          const subtitleAddons = getSubtitleAddons(env);
 
-      const results = await Promise.all(
-        subtitleAddons.map(addon =>
-          fetchSubSenseSubtitles(
-            addon,
-            path + url.search
-          )
-        )
-      );
+          const results = await Promise.all(
+            subtitleAddons.map(addon =>
+              fetchSubSenseSubtitles(
+                addon,
+                path + url.search
+              )
+            )
+          );
 
-      const mergedSubtitles = removeDuplicateSubtitles(
-        results.flat()
-      );
+          const mergedSubtitles = removeDuplicateSubtitles(
+            results.flat()
+          );
 
-      return new Response(
-        JSON.stringify({
-          subtitles: mergedSubtitles
-        }),
-        { headers: corsHeaders }
+          return new Response(
+            JSON.stringify({
+              subtitles: mergedSubtitles
+            }),
+            { headers: corsHeaders }
+          );
+        }
       );
     }
 
     // STREAMS
     if (path.startsWith("/stream/")) {
-      const ADDONS = getAddons(env);
+      return withCache(
+        request,
+        CACHE_TTL.streams,
+        async () => {
+          const ADDONS = getAddons(env);
 
-      const results = await Promise.all(
-        ADDONS.map(addon =>
-          fetchAddonWithFallback(
-            addon,
-            path + url.search
-          )
-        )
-      );
+          const results = await Promise.all(
+            ADDONS.map(addon =>
+              fetchAddonWithFallback(
+                addon,
+                path + url.search
+              )
+            )
+          );
 
-      const mergedStreams = removeDuplicateStreams(
-        results.flat()
-      );
+          const mergedStreams = removeDuplicateStreams(
+            results.flat()
+          );
 
-      return new Response(
-        JSON.stringify({
-          streams: mergedStreams
-        }),
-        { headers: corsHeaders }
+          return new Response(
+            JSON.stringify({
+              streams: mergedStreams
+            }),
+            { headers: corsHeaders }
+          );
+        }
       );
     }
 
