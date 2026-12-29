@@ -14,7 +14,7 @@ Addon aggregator untuk Nuvio yang menggabungkan beberapa provider stream dan sub
 
 Tambahkan URL manifest Waguri ke Nuvio:
 
-https://waguri.n4pxyz.workers.dev/manifest.json
+`https://waguri.n4pxyz.workers.dev/manifest.json`
 
 ### Developer
 
