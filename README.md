@@ -1,12 +1,14 @@
 ### Addon aggregator untuk Nuvio yang menggabungkan beberapa provider stream dan subtitle.
 
+
 ### Providers
 
-Provider| Type
-CNCVerse| Stream
-PenguPlay| Stream
-PencariMovie| Stream
-SubSense| Subtitle
+| Provider | Type |
+|---|---|
+| CNCVerse | Stream |
+| PenguPlay | Stream |
+| PencariMovie | Stream |
+| SubSense | Subtitle |
 
 ### Installation
 
