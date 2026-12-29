@@ -55,8 +55,8 @@ const BLOCKED_KEYWORDS = [
   "trakteer",
   "saweria",
   "buy me a coffee",
-  "discord"
-  "dub"
+  "discord",
+  "dub",
 ];
 
 const BLOCKED_URL_DOMAINS = [
