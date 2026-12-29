@@ -17,13 +17,14 @@ const VERSION = "1.8.1";
 
 function getAddons(env) {
   return [
-    {
-      name: "PenguPlay",
-      manifestUrl: env.PENGU_MANIFEST_URL || ""
-    },
+    
     {
       name: "CNCVerse",
       manifestUrl: env.CNCVERSE_MANIFEST_URL || ""
+    },
+    {
+      name: "PenguPlay",
+      manifestUrl: env.PENGU_MANIFEST_URL || ""
     },
     {
       name: "PencariMovie",
