@@ -1,4 +1,3 @@
-// Central registry for upstream addons.
 import { getAddons, getSubtitleAddons } from "../config.js";
 
 export { getAddons, getSubtitleAddons };
