@@ -1,4 +1,3 @@
-// Upstream request adapters. Provider sources remain combined in one Waguri addon.
 import { isAllowedStream } from "../filters/spam.js";
 import { formatStreamCustom } from "../utils/formatter.js";
 
